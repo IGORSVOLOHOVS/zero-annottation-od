@@ -27,3 +27,6 @@ __pycache__/
 .env
 .coverage
 *.egg-info/
+
+# What `zeod demo` writes by default
+/demo/

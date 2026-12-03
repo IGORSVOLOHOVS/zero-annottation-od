@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from zeod.config import AppConfig, load_config
+from zeod.dataset.build import DatasetStats
 from zeod.logging_setup import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ def cmd_label(config: AppConfig, args: argparse.Namespace) -> None:
         )
 
 
-def cmd_build_dataset(config: AppConfig, args: argparse.Namespace) -> None:
+def cmd_build_dataset(config: AppConfig, args: argparse.Namespace) -> DatasetStats:
     from zeod.dataset.build import build_dataset
     from zeod.labeling.pipeline import load_labels_raw
 
@@ -79,6 +80,7 @@ def cmd_build_dataset(config: AppConfig, args: argparse.Namespace) -> None:
         head_crop_max_aspect_ratio=config.dataset.head_crop_max_aspect_ratio,
     )
     print(json.dumps(stats.__dict__, default=dict, indent=2))
+    return stats
 
 
 def cmd_train(config: AppConfig, args: argparse.Namespace) -> None:
@@ -137,6 +139,32 @@ def cmd_pipeline(config: AppConfig, args: argparse.Namespace) -> None:
     cmd_evaluate(config, args)
 
 
+def cmd_demo(config: AppConfig, args: argparse.Namespace) -> None:
+    from zeod.demo import run_demo
+
+    demo = run_demo(config, Path(args.out).resolve(), n_images=args.images)
+    stats = cmd_build_dataset(demo, args)
+    names = {i: name for name, i in demo.labeling.class_map.items()}
+    boxes = ", ".join(f"{names.get(i, i)}={n}" for i, n in sorted(stats.class_counts.items()))
+    print(f"Demo dataset: {stats.n_train} train / {stats.n_val} val images, boxes: {boxes}")
+    if args.train:
+        cmd_train(demo, args)
+        args.analyze_errors = False
+        args.weights = None
+        cmd_evaluate(demo, args)
+    print(f"Demo finished: see {demo.project_root} (images/, labels_raw.json, dataset/)")
+
+
+def _add_demo_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--out", default="demo", help="Folder for the demo's images, labels and dataset")
+    parser.add_argument("--images", type=int, default=8, help="Number of synthetic images to draw")
+    parser.add_argument(
+        "--train",
+        action="store_true",
+        help="Also train YOLOv8n for 1 epoch at imgsz 160 on CPU (fetches yolov8n.pt, ~6 MB)",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     # --config/--set live ONLY on the top-level parser and must come before the
     # subcommand (`zeod --set train.epochs=5 train`, not `zeod train --set ...`).
@@ -153,7 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Override a config value, e.g. --set train.epochs=5 (repeatable)",
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run the keyless demo (same as `zeod demo`): synthetic images, mock VLM, build-dataset",
+    )
+    _add_demo_options(parser)
+    sub = parser.add_subparsers(dest="command")
 
     p_label = sub.add_parser("label", help="Auto-label images with the local VLM backend")
     p_label.add_argument("--limit", type=int, default=None, help="Only label the first N images (smoke tests)")
@@ -181,6 +215,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pipeline.add_argument("--limit", type=int, default=None, help="Only label the first N images (smoke tests)")
     p_pipeline.set_defaults(func=cmd_pipeline)
 
+    p_demo = sub.add_parser("demo", help="Keyless demo: synthetic images -> mock VLM labels -> build-dataset")
+    _add_demo_options(p_demo)
+    p_demo.set_defaults(func=cmd_demo)
+
     return parser
 
 
@@ -188,6 +226,10 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.demo:
+        args.func = cmd_demo
+    elif args.command is None:
+        parser.error("a command is required (or --demo)")
 
     try:
         config = load_config(args.config, args.overrides)

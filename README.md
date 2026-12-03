@@ -168,12 +168,35 @@ src/zeod/
   train.py                   YOLOv8 fine-tuning (auto CUDA/CPU device)
   evaluate.py                 model.val() metrics + coarse FP/FN example mining
   infer.py                   Run trained weights on new images
-  cli.py                      `zeod label|build-dataset|train|evaluate|infer|pipeline`
+  demo.py                     Keyless demo: synthetic images + MockBackend
+  cli.py                      `zeod label|build-dataset|train|evaluate|infer|pipeline|demo`
 notebooks/
   eda_and_error_analysis.ipynb  EDA + FP/FN visualization only - imports from src/zeod, no duplicated logic
 tests/                        GPU-free unit + smoke tests (pytest, 60 tests)
 legacy/                       Original vLLM-based script/notebooks, kept for reference only
 ```
+
+## Try it without keys / hardware
+
+The demo needs no model, no GPU, no `llama-server` and no key. It draws 8
+synthetic "workers" (some wearing a helmet) into `demo/images/`, labels them
+with the built-in `MockBackend`, which answers with recorded VLM-style JSON,
+then runs `build-dataset` and prints the train/val split and the number of
+`helmet` / `no_helmet` boxes - in a few seconds:
+
+```powershell
+git clone -b test https://github.com/IGORSVOLOHOVS/zero-annottation-od.git
+cd zero-annottation-od
+uv sync --frozen
+.\recipe.ps1 run demo
+```
+
+`.\recipe.ps1 run --demo` does the same. Add `--train` to also fine-tune YOLOv8n
+for one epoch at `imgsz 160` on the CPU and print its validation metrics as JSON
+(about a minute; it fetches the 6 MB `yolov8n.pt`). Everything is written under
+`demo/` (`images/`, `labels_raw.json`, `dataset/`), so a real `images/` or
+`dataset/` is never touched. Only the real `label` and `pipeline` commands need
+`llama-server` (see below).
 
 ## Installation (Windows)
 
@@ -244,6 +267,9 @@ python -m zeod.cli infer "images/hard_hat_workers9*.png" --output runs/infer_out
 
 # Or all of 1-4 in one go:
 python -m zeod.cli pipeline
+
+# Keyless demo on synthetic images with a mock VLM (no llama-server, no GPU):
+python -m zeod.cli demo
 ```
 
 (The wheel that `.\recipe.ps1 build` writes to `dist\` installs `zeod` as a console
